@@ -31,6 +31,11 @@ from .ticket_manager import TicketManager
 
 MAX_INGEST_BYTES = 512_000
 STATIC = Path(__file__).resolve().parent / "static"
+# Fixed allow-list: request input selects a key, never builds a path.
+CONSOLE_ASSETS = {
+    "console.js": (STATIC / "console.js", "text/javascript"),
+    "console.css": (STATIC / "console.css", "text/css"),
+}
 STREAM_MAX_SECONDS = 3600     # force re-auth at least hourly
 HEARTBEAT_SECONDS = 15
 CONSOLE_CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; "
@@ -52,6 +57,7 @@ def create_app(tm: TicketManager | None = None, *, sla_interval: float = 5.0) ->
     if tm is None:
         tm = TicketManager(get_repository(settings), settings, LLMTriageEngine(settings))
     engine = RealtimeEngine(tm, sla_interval=sla_interval)
+    stream_secret = stream_auth.new_secret()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -139,12 +145,12 @@ def create_app(tm: TicketManager | None = None, *, sla_interval: float = 5.0) ->
     # ---------------- live stream ----------------
     @app.post("/stream/token")
     def stream_token(actor: str = Depends(require_key)):
-        return {"token": stream_auth.issue(tm.s.api_key, actor), "expires_in": stream_auth.TTL_SECONDS}
+        return {"token": stream_auth.issue(stream_secret, actor), "expires_in": stream_auth.TTL_SECONDS}
 
     @app.get("/events")
     async def events(request: Request, token: str = Query(..., max_length=512),
                      last_event_id: str | None = Header(default=None, alias="Last-Event-ID")):
-        if not stream_auth.verify(tm.s.api_key, token):
+        if not tm.s.api_key or not stream_auth.verify(stream_secret, token):
             raise HTTPException(401, "Invalid or expired stream token")
         last = int(last_event_id) if last_event_id and last_event_id.isdigit() else None
         queue = tm.bus.subscribe(last)
@@ -176,8 +182,10 @@ def create_app(tm: TicketManager | None = None, *, sla_interval: float = 5.0) ->
         return FileResponse(STATIC / "console.html", media_type="text/html")
 
     @app.get("/console/{asset}", include_in_schema=False)
-    def console_asset(asset: Literal["console.js", "console.css"]):
-        media = "text/javascript" if asset.endswith(".js") else "text/css"
-        return FileResponse(STATIC / asset, media_type=media)
+    def console_asset(asset: str):
+        if asset not in CONSOLE_ASSETS:
+            raise HTTPException(404, "Not found")
+        path, media = CONSOLE_ASSETS[asset]
+        return FileResponse(path, media_type=media)
 
     return app

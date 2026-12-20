@@ -146,12 +146,13 @@ def test_engine_queue_full_keeps_rule_triage(settings):
 
 # ---------- stream tokens ----------
 def test_stream_token_roundtrip_expiry_and_tamper():
-    tok = stream_auth.issue("k" * 20, "key:abc")
-    assert stream_auth.verify("k" * 20, tok) == "key:abc"
-    assert stream_auth.verify("other-key-xxxxxxx", tok) is None
-    assert stream_auth.verify("k" * 20, tok, now=time.time() + 61) is None
-    assert stream_auth.verify("k" * 20, tok[:-1] + ("0" if tok[-1] != "0" else "1")) is None
-    assert stream_auth.verify("k" * 20, "garbage") is None
+    secret = stream_auth.new_secret()
+    tok = stream_auth.issue(secret, "key:abc")
+    assert stream_auth.verify(secret, tok) == "key:abc"
+    assert stream_auth.verify(stream_auth.new_secret(), tok) is None  # other process / after restart
+    assert stream_auth.verify(secret, tok, now=time.time() + 61) is None
+    assert stream_auth.verify(secret, tok[:-1] + ("0" if tok[-1] != "0" else "1")) is None
+    assert stream_auth.verify(secret, "garbage") is None
 
 
 # ---------- SSE end to end over a real server ----------

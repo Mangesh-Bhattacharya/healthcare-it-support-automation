@@ -69,4 +69,5 @@ def test_console_served_with_csp(tm):
         assert r.status_code == 200 and "Triage Ward" in r.text
         assert "script-src 'self'" in r.headers["Content-Security-Policy"]
         assert c.get("/console/console.js").status_code == 200
-        assert c.get("/console/secrets.txt").status_code == 422
+        assert c.get("/console/secrets.txt").status_code == 404
+        assert c.get("/console/..%2Fapi.py").status_code == 404
