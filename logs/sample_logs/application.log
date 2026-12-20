@@ -1,0 +1,7 @@
+2026-12-18 07:02:11 INFO  RIS-APP: Worklist sync completed (412 orders)
+2026-12-18 07:14:45 ERROR ORA-12514: TNS:listener does not currently know of service requested in connect descriptor (RISPROD)
+2026-12-18 07:15:02 ERROR RIS-APP: Order lookup failed for MRN: A1234567 patient: John Smith DOB: 1961-04-02
+2026-12-18 07:21:30 CRITICAL PACS-ARCHIVE: PACS Service terminated unexpectedly (exit code 0xC0000005)
+2026-12-18 07:22:18 WARNING Disk full on /data/dicom - No space left on device
+2026-12-18 07:40:09 ERROR JVM: java.lang.OutOfMemoryError: Out of memory - heap space exhausted
+2026-12-18 08:05:44 INFO  Nightly backup verified

@@ -4,9 +4,9 @@ Automatically detects critical incidents from system logs
 """
 
 import re
-from datetime import datetime
-from typing import List, Dict, Tuple
 from collections import defaultdict
+from datetime import datetime
+from typing import Dict, List, Optional
 
 
 class LogAnalyzer:
@@ -20,7 +20,7 @@ class LogAnalyzer:
             'category': 'Database'
         },
         'network_failure': {
-            'pattern': r'(Network.*unreachable|timeout|Connection.*refused)',
+            'pattern': r'(Network.*unreachable|\btimed?[ -]?out\b|Connection.*refused)',
             'severity': 'CRITICAL',
             'category': 'Network'
         },
@@ -51,12 +51,12 @@ class LogAnalyzer:
         }
     }
 
-    def __init__(self, log_file: str = None):
+    def __init__(self, log_file: Optional[str] = None):
         self.log_file = log_file
         self.incidents = []
         self.stats = defaultdict(int)
 
-    def parse_logs(self, log_content: str = None) -> List[Dict]:
+    def parse_logs(self, log_content: Optional[str] = None) -> List[Dict]:
         """
         Parse log file and detect critical incidents
 
@@ -77,6 +77,7 @@ class LogAnalyzer:
             return []
 
         incidents = []
+        self.stats = defaultdict(int)
         lines = log_content.split('\n')
 
         for line_num, line in enumerate(lines, 1):

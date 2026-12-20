@@ -1,0 +1,63 @@
+# Full on-prem stack: Oracle Database 23ai Free + self-hosted LLM (Ollama) + API + dashboard.
+# Everything stays on the internal "backend" network; only the API and dashboard publish ports,
+# bound to localhost. Put a TLS reverse proxy with SSO in front before exposing to staff.
+#   cp .env.example .env   # then set real secrets
+#   docker compose up -d
+#   docker compose exec ollama ollama pull llama3.1:8b
+services:
+  oracle:
+    image: gvenzl/oracle-free:23-slim-faststart
+    environment:
+      ORACLE_PASSWORD: ${ORACLE_PASSWORD:?set in .env}
+      APP_USER: ${HCIT_ORACLE_USER:-hcit_app}
+      APP_USER_PASSWORD: ${HCIT_ORACLE_PASSWORD:?set in .env}
+    volumes: [oracle-data:/opt/oracle/oradata]
+    networks: [backend]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      retries: 30
+
+  ollama:
+    image: ollama/ollama:latest
+    volumes: [ollama-models:/root/.ollama]
+    networks: [backend]
+
+  api:
+    build: .
+    env_file: .env
+    environment:
+      HCIT_DB_BACKEND: oracle
+      HCIT_ORACLE_DSN: oracle:1521/FREEPDB1
+      HCIT_LLM_BASE_URL: http://ollama:11434
+    depends_on:
+      oracle: {condition: service_healthy}
+    ports: ["127.0.0.1:8000:8000"]
+    networks: [backend]
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  dashboard:
+    build: .
+    command: ["streamlit", "run", "dashboard/streamlit_app.py", "--server.address=0.0.0.0"]
+    env_file: .env
+    environment:
+      HCIT_DB_BACKEND: oracle
+      HCIT_ORACLE_DSN: oracle:1521/FREEPDB1
+      HCIT_LLM_BASE_URL: http://ollama:11434
+      HOME: /tmp
+    depends_on:
+      oracle: {condition: service_healthy}
+    ports: ["127.0.0.1:8501:8501"]
+    networks: [backend]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+networks:
+  backend:
+    internal: false   # set true once models are pulled to block all egress
+
+volumes:
+  oracle-data:
+  ollama-models:
