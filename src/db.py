@@ -17,7 +17,7 @@ from .config import Settings
 TICKET_COLUMNS = (
     "id", "incident_type", "severity", "priority", "category", "status", "summary",
     "log_entry", "patient_care_impact", "ai_triage", "assigned_to", "sla_due",
-    "created_at", "updated_at",
+    "created_at", "updated_at", "fingerprint", "occurrences", "last_seen",
 )
 UPDATABLE = {"status", "assigned_to", "priority", "summary"}
 STATUSES = {"OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"}
@@ -46,6 +46,16 @@ class Repository(ABC):
 
     @abstractmethod
     def update_ticket(self, ticket_id: int, fields: dict) -> bool: ...
+
+    @abstractmethod
+    def find_open_by_fingerprint(self, fingerprint: str, since: datetime) -> dict | None: ...
+
+    @abstractmethod
+    def bump_occurrence(self, ticket_id: int) -> int: ...
+
+    @abstractmethod
+    def set_triage(self, ticket_id: int, *, ai_triage: dict, summary: str, severity: str,
+                   priority: str, patient_care_impact: bool, sla_due: datetime) -> bool: ...
 
     @abstractmethod
     def audit(self, actor: str, action: str, ticket_id: int | None, detail: str = "") -> None: ...
@@ -93,13 +103,21 @@ class SQLiteRepository(Repository):
                   status TEXT NOT NULL DEFAULT 'OPEN', summary TEXT NOT NULL,
                   log_entry TEXT, patient_care_impact INTEGER NOT NULL DEFAULT 0,
                   ai_triage TEXT, assigned_to TEXT, sla_due TEXT NOT NULL,
-                  created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+                  created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                  fingerprint TEXT, occurrences INTEGER NOT NULL DEFAULT 1, last_seen TEXT);
                 CREATE TABLE IF NOT EXISTS audit_log (
                   id INTEGER PRIMARY KEY AUTOINCREMENT, actor TEXT NOT NULL,
                   action TEXT NOT NULL, ticket_id INTEGER, detail TEXT,
                   created_at TEXT NOT NULL);
                 """
             )
+            # Migrate databases created before the real-time columns existed.
+            cols = {r[1] for r in self.conn.execute("PRAGMA table_info(tickets)")}
+            for col, ddl in (("fingerprint", "TEXT"), ("occurrences", "INTEGER NOT NULL DEFAULT 1"),
+                             ("last_seen", "TEXT")):
+                if col not in cols:
+                    self.conn.execute(f"ALTER TABLE tickets ADD COLUMN {col} {ddl}")
+            self.conn.execute("CREATE INDEX IF NOT EXISTS ix_tickets_fp ON tickets (fingerprint, status)")
 
     def insert_ticket(self, t: dict) -> int:
         now = datetime.now(timezone.utc).isoformat()
@@ -107,12 +125,13 @@ class SQLiteRepository(Repository):
             cur = self.conn.execute(
                 "INSERT INTO tickets (incident_type, severity, priority, category, status,"
                 " summary, log_entry, patient_care_impact, ai_triage, assigned_to, sla_due,"
-                " created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                " created_at, updated_at, fingerprint, occurrences, last_seen)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,?)",
                 (t["incident_type"], t["severity"], t["priority"], t["category"],
                  t.get("status", "OPEN"), t["summary"], t.get("log_entry"),
                  int(bool(t.get("patient_care_impact"))),
                  json.dumps(t["ai_triage"]) if t.get("ai_triage") else None,
-                 t.get("assigned_to"), _iso(t["sla_due"]), now, now),
+                 t.get("assigned_to"), _iso(t["sla_due"]), now, now, t.get("fingerprint"), now),
             )
             return int(cur.lastrowid)
 
@@ -142,6 +161,32 @@ class SQLiteRepository(Repository):
             cur = self.conn.execute(
                 f"UPDATE tickets SET {sets}, updated_at = ? WHERE id = ?", params  # noqa: S608  # nosec B608
             )
+            return cur.rowcount == 1
+
+    def find_open_by_fingerprint(self, fingerprint: str, since: datetime) -> dict | None:
+        row = self.conn.execute(
+            "SELECT * FROM tickets WHERE fingerprint = ? AND status IN ('OPEN','IN_PROGRESS')"
+            " AND last_seen >= ? ORDER BY id DESC LIMIT 1", (fingerprint, _iso(since)),
+        ).fetchone()
+        return self._row_to_ticket(dict(row)) if row else None
+
+    def bump_occurrence(self, ticket_id: int) -> int:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._lock, self.conn:
+            self.conn.execute(
+                "UPDATE tickets SET occurrences = occurrences + 1, last_seen = ?, updated_at = ?"
+                " WHERE id = ?", (now, now, ticket_id))
+            return int(self.conn.execute(
+                "SELECT occurrences FROM tickets WHERE id = ?", (ticket_id,)).fetchone()[0])
+
+    def set_triage(self, ticket_id: int, *, ai_triage: dict, summary: str, severity: str,
+                   priority: str, patient_care_impact: bool, sla_due: datetime) -> bool:
+        with self._lock, self.conn:
+            cur = self.conn.execute(
+                "UPDATE tickets SET ai_triage = ?, summary = ?, severity = ?, priority = ?,"
+                " patient_care_impact = ?, sla_due = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(ai_triage), summary[:500], severity, priority, int(patient_care_impact),
+                 _iso(sla_due), datetime.now(timezone.utc).isoformat(), ticket_id))
             return cur.rowcount == 1
 
     def audit(self, actor: str, action: str, ticket_id: int | None, detail: str = "") -> None:
@@ -205,6 +250,10 @@ class OracleRepository(Repository):
                  created_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
                  updated_at TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL)""",
             "CREATE INDEX ix_tickets_status_sla ON tickets (status, sla_due)",
+            # Real-time columns (ALTER is a no-op error on re-run: ORA-01430).
+            "ALTER TABLE tickets ADD (fingerprint VARCHAR2(64), occurrences NUMBER DEFAULT 1 NOT NULL,"
+            " last_seen TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP)",
+            "CREATE INDEX ix_tickets_fp ON tickets (fingerprint, status)",
             """CREATE TABLE audit_log (
                  id NUMBER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
                  actor VARCHAR2(128) NOT NULL, action VARCHAR2(64) NOT NULL,
@@ -216,7 +265,7 @@ class OracleRepository(Repository):
                 self._exec(stmt)
             except self._oracledb.DatabaseError as e:
                 # ORA-00955 / ORA-01408: object already exists -> idempotent
-                if e.args[0].code not in (955, 1408):
+                if e.args[0].code not in (955, 1408, 1430):
                     raise
 
     def insert_ticket(self, t: dict) -> int:
@@ -224,15 +273,16 @@ class OracleRepository(Repository):
             out_id = cur.var(int)
             cur.execute(
                 """INSERT INTO tickets (incident_type, severity, priority, category, status,
-                     summary, log_entry, patient_care_impact, ai_triage, assigned_to, sla_due)
-                   VALUES (:it, :sev, :pri, :cat, :st, :sm, :le, :pci, :ai, :asg, :due)
+                     summary, log_entry, patient_care_impact, ai_triage, assigned_to, sla_due,
+                    fingerprint)
+                   VALUES (:it, :sev, :pri, :cat, :st, :sm, :le, :pci, :ai, :asg, :due, :fp)
                    RETURNING id INTO :out_id""",
                 it=t["incident_type"], sev=t["severity"], pri=t["priority"], cat=t["category"],
                 st=t.get("status", "OPEN"), sm=t["summary"][:500],
                 le=(t.get("log_entry") or "")[:4000],
                 pci=int(bool(t.get("patient_care_impact"))),
                 ai=json.dumps(t["ai_triage"]) if t.get("ai_triage") else None,
-                asg=t.get("assigned_to"), due=t["sla_due"], out_id=out_id,
+                asg=t.get("assigned_to"), due=t["sla_due"], fp=t.get("fingerprint"), out_id=out_id,
             )
             conn.commit()
             return int(out_id.getvalue()[0])
@@ -258,6 +308,31 @@ class OracleRepository(Repository):
         sets = ", ".join(f"{k} = :{k}" for k in fields)  # allow-listed names  # nosec B608
         sql = f"UPDATE tickets SET {sets}, updated_at = SYSTIMESTAMP WHERE id = :id"  # noqa: S608  # nosec B608
         return self._exec(sql, {**fields, "id": ticket_id}) == 1
+
+    def find_open_by_fingerprint(self, fingerprint: str, since: datetime) -> dict | None:
+        rows = self._exec(
+            "SELECT * FROM tickets WHERE fingerprint = :fp AND status IN ('OPEN','IN_PROGRESS')"
+            " AND last_seen >= :since ORDER BY id DESC FETCH FIRST 1 ROWS ONLY",
+            {"fp": fingerprint, "since": since}, fetch="one")
+        return self._row_to_ticket(rows[0]) if rows else None
+
+    def bump_occurrence(self, ticket_id: int) -> int:
+        with self.pool.acquire() as conn, conn.cursor() as cur:
+            out = cur.var(int)
+            cur.execute(
+                "UPDATE tickets SET occurrences = occurrences + 1, last_seen = SYSTIMESTAMP,"
+                " updated_at = SYSTIMESTAMP WHERE id = :id RETURNING occurrences INTO :o",
+                id=ticket_id, o=out)
+            conn.commit()
+            return int(out.getvalue()[0])
+
+    def set_triage(self, ticket_id: int, *, ai_triage: dict, summary: str, severity: str,
+                   priority: str, patient_care_impact: bool, sla_due: datetime) -> bool:
+        return self._exec(
+            "UPDATE tickets SET ai_triage = :ai, summary = :sm, severity = :sev, priority = :pri,"
+            " patient_care_impact = :pci, sla_due = :due, updated_at = SYSTIMESTAMP WHERE id = :id",
+            {"ai": json.dumps(ai_triage), "sm": summary[:500], "sev": severity, "pri": priority,
+             "pci": int(patient_care_impact), "due": sla_due, "id": ticket_id}) == 1
 
     def audit(self, actor: str, action: str, ticket_id: int | None, detail: str = "") -> None:
         self._exec(

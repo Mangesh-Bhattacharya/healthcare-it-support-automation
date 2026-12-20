@@ -24,6 +24,7 @@ def manager():
 
 tm = manager()
 st.title("Healthcare IT Support Console")
+st.info("For live, auto-updating views use the real-time console at /console on the API server.")
 st.caption(f"Storage: {tm.s.db_backend} | LLM: {tm.s.llm_model} "
            f"({'online' if tm.triage.available() else 'offline - rule playbooks in use'})")
 
@@ -38,8 +39,8 @@ with st.expander("Ingest logs"):
     uploaded = st.file_uploader("Log file", type=["log", "txt"])
     if uploaded and st.button("Analyze and create tickets"):
         text = uploaded.read().decode("utf-8", errors="ignore")
-        ids = tm.ingest_logs(text, actor="dashboard")
-        st.success(f"Created {len(ids)} tickets")
+        res = tm.ingest_logs(text, actor="dashboard")
+        st.success(f"Created {len(res['created'])} tickets, {len(res['recurred'])} repeats of open ones")
         st.rerun()
 
 status = st.selectbox("Status", ["ALL", "OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED"])

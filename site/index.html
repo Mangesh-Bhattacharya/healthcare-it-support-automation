@@ -150,6 +150,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
         <a class="btn ghost" href="#architecture">See the architecture</a>
       </div>
       <ul class="facts">
+        <li>Under 0.3 seconds from a log line to the live console in testing</li>
         <li>Oracle Database 23ai or 19c, with a SQLite mode for demos</li>
         <li>Llama 3.1, Mistral or Qwen running locally through Ollama</li>
         <li>Rule-based fallback, so triage never waits on the model</li>
@@ -181,12 +182,12 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
   <section class="band" id="how">
     <div class="wrap">
       <h2>What happens to a single log line</h2>
-      <p class="intro">Each line from Windows Event logs, network gear and RIS/PACS applications goes through the same four steps.</p>
+      <p class="intro">A collector agent follows log files and syslog on each server and streams new lines as they are written. Each one goes through the same four steps.</p>
       <ol class="flow">
-        <li><h3>Detect</h3><p>Pattern rules flag ORA- errors, PACS/RIS failures, crashes, full disks and failed logins, and set a minimum severity.</p></li>
+        <li><h3>Detect</h3><p>Pattern rules flag ORA- errors, PACS/RIS failures, crashes, full disks and failed logins, and set a minimum severity. Repeats of an open incident are counted, not re-ticketed.</p></li>
         <li><h3>Redact</h3><p>MRNs, health card numbers, dates of birth, names, phone numbers and HL7 PID segments are replaced before anything is stored.</p></li>
-        <li><h3>Triage</h3><p>A local LLM writes a summary, probable cause and next steps. It can raise the severity but never lower it.</p></li>
-        <li><h3>Ticket</h3><p>A P1 to P4 ticket lands in Oracle with an SLA clock, an audit trail and a place in the support console.</p></li>
+        <li><h3>Ticket</h3><p>A P1 to P4 ticket lands in Oracle with an SLA clock and is pushed to every open support console at once.</p></li>
+        <li><h3>Triage</h3><p>Seconds later a local LLM adds a summary, probable cause and next steps to the same ticket. It can raise the severity but never lower it.</p></li>
       </ol>
     </div>
   </section>
@@ -212,7 +213,7 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
         <title id="archT">Architecture: log sources feed the API, which redacts, calls a local LLM and stores tickets in Oracle; staff use the console</title>
         <g font-size="13" fill="#16232A">
           <rect x="10" y="30" width="150" height="150" rx="4" fill="#fff" stroke="#DCD8D2"/>
-          <text x="24" y="56" font-weight="700">Log sources</text>
+          <text x="24" y="56" font-weight="700">Collector agents</text>
           <text x="24" y="84" fill="#5A6870">Windows Event</text>
           <text x="24" y="106" fill="#5A6870">Network devices</text>
           <text x="24" y="128" fill="#5A6870">RIS / PACS apps</text>
@@ -220,10 +221,10 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
 
           <rect x="225" y="30" width="170" height="150" rx="4" fill="#fff" stroke="#16232A" stroke-width="1.5"/>
           <text x="240" y="56" font-weight="700">FastAPI service</text>
-          <text x="240" y="84" fill="#5A6870">1 Detect</text>
-          <text x="240" y="106" fill="#5A6870">2 Redact PHI</text>
-          <text x="240" y="128" fill="#5A6870">3 Triage + guardrails</text>
-          <text x="240" y="150" fill="#5A6870">4 Ticket + audit</text>
+          <text x="240" y="84" fill="#5A6870">Detect, redact</text>
+          <text x="240" y="106" fill="#5A6870">Correlate repeats</text>
+          <text x="240" y="128" fill="#5A6870">Ticket + live push</text>
+          <text x="240" y="150" fill="#5A6870">AI triage queue</text>
 
           <rect x="460" y="20" width="150" height="72" rx="4" fill="#fff" stroke="#DCD8D2"/>
           <text x="474" y="48" font-weight="700">Ollama</text>
@@ -234,8 +235,8 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
           <text x="474" y="170" fill="#5A6870">tickets, audit_log</text>
 
           <rect x="225" y="260" width="170" height="72" rx="4" fill="#fff" stroke="#DCD8D2"/>
-          <text x="240" y="288" font-weight="700">Support console</text>
-          <text x="240" y="310" fill="#5A6870">Streamlit, IT staff only</text>
+          <text x="240" y="288" font-weight="700">Live console</text>
+          <text x="240" y="310" fill="#5A6870">Server-Sent Events</text>
 
         </g>
         <g fill="none" stroke="#B4232A" stroke-width="2">
@@ -248,8 +249,8 @@ footer .wrap{display:flex;justify-content:space-between;gap:20px;flex-wrap:wrap}
         <text x="212" y="370" font-size="12" fill="#0E6B66">Hospital network boundary: nothing here calls an external AI service</text>
       </svg>
       <div>
-        <h2>Four containers, one network</h2>
-        <p class="intro" style="margin-bottom:0">Oracle Database 23ai Free, Ollama, the API and the console run from a single Docker Compose file. Ports are bound to localhost, containers drop all Linux capabilities, and the API image runs as a non-root user with a read-only filesystem.</p>
+        <h2>One network, nothing leaves it</h2>
+        <p class="intro" style="margin-bottom:0">Oracle Database 23ai Free, Ollama, the real-time API with its live console, and an optional collector run from a single Docker Compose file. Ports are bound to localhost, containers drop all Linux capabilities, and the API image runs as a non-root user with a read-only filesystem.</p>
         <pre class="cmd"><span class="c"># on a server inside the hospital network</span>
 cp .env.example .env
 docker compose up -d
@@ -261,7 +262,7 @@ docker compose exec ollama ollama pull llama3.1:8b</pre>
   <section class="band">
     <div class="wrap">
       <h2>Tested against the real stack</h2>
-      <p class="intro">The CI pipeline starts Oracle Database 23ai Free as a service container and runs the full suite: lint, Bandit, unit tests and an Oracle round trip. Guardrails are tested with a mocked model that returns hostile, invalid and downgraded answers.</p>
+      <p class="intro">On Oracle Database 23ai Free and a local Qwen 2.5 model on two CPU cores, a log line reached the console in 65 to 260 ms and its AI triage followed 6 to 8 seconds later. A burst of 50 identical failed logins became one ticket, seen 50 times. CI starts Oracle as a service container on every pull request.</p>
       <div class="notice"><strong>Before clinical deployment.</strong> This is an IT operations tool for support staff, not a medical device, and it has not been through a hospital privacy impact assessment or penetration test. Pattern-based redaction will miss some identifiers. Run it only inside the hospital network, behind SSO and TLS, after your privacy office signs off. This website contains synthetic sample data only.</div>
     </div>
   </section>

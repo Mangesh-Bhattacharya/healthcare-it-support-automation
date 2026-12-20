@@ -24,10 +24,16 @@ def test_oracle_roundtrip():
     assert repo.ping()
     tm = TicketManager(repo, s, LLMTriageEngine(s, client=fake_ollama(None)))
     marker = uuid.uuid4().hex[:8]
-    ids = tm.ingest_logs(f"ORA-12514 listener {marker} MRN: A7654321")
+    ids = tm.ingest_logs(f"ORA-12514 listener {marker} MRN: A7654321")["created"]
     t = repo.get_ticket(ids[0])
     assert t["priority"] == "P1" and marker in t["log_entry"] and "A7654321" not in t["log_entry"]
     assert t["ai_triage"]["severity"] == "CRITICAL"
     assert tm.update(ids[0], {"status": "CLOSED"}, "it")
     assert repo.get_ticket(ids[0])["status"] == "CLOSED"
     assert any(a["ticket_id"] == ids[0] for a in repo.list_audit())
+    # dedup: the same incident again bumps a fresh open ticket instead of creating one
+    ids2 = tm.ingest_logs(f"ORA-12514 listener {marker}x MRN: A7654321")
+    assert len(ids2["created"]) == 1
+    again = tm.ingest_logs(f"2026-12-20 10:00:01 ORA-12514 listener {marker}x MRN: B1111111")
+    assert again["recurred"] == ids2["created"]
+    assert repo.get_ticket(ids2["created"][0])["occurrences"] == 2
