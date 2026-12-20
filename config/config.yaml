@@ -1,0 +1,22 @@
+# Non-secret defaults. Secrets come from environment variables only (see .env.example).
+database:
+  backend: sqlite            # "oracle" in production; "sqlite" for local demo/tests
+  sqlite_path: data/tickets.db
+  oracle_dsn: localhost:1521/FREEPDB1
+  oracle_user: hcit_app      # least-privilege app schema, never SYS/SYSTEM
+  pool_min: 1
+  pool_max: 4
+
+llm:
+  enabled: true
+  provider: ollama           # self-hosted, open-weight; no data leaves the hospital network
+  base_url: http://localhost:11434
+  model: llama3.1:8b
+  timeout_seconds: 20
+  temperature: 0.0
+
+sla_minutes:
+  CRITICAL: 15
+  HIGH: 60
+  MEDIUM: 240
+  LOW: 1440

@@ -1,0 +1,4 @@
+2026-12-18 06:58:01 INFO  core-sw-01: link up Gi1/0/24
+2026-12-18 07:10:33 ERROR fw-edge: Connection refused 10.20.4.15:104 (DICOM C-STORE from CT-02)
+2026-12-18 07:11:02 ERROR Network unreachable to RIS-DB-02 (10.20.8.21)
+2026-12-18 07:12:40 WARNING VPN: request timed out to radiology reading site

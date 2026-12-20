@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint + unit tests + Oracle integration
+    runs-on: ubuntu-latest
+    services:
+      oracle:
+        image: ghcr.io/gvenzl/oracle-free:23-slim-faststart
+        env:
+          ORACLE_PASSWORD: ci_sys_pw_only
+          APP_USER: hcit_app
+          APP_USER_PASSWORD: ci_app_pw_only
+        ports: ["1521:1521"]
+        options: >-
+          --health-cmd healthcheck.sh --health-interval 10s
+          --health-timeout 5s --health-retries 30
+    env:
+      HCIT_ORACLE_DSN: localhost:1521/FREEPDB1
+      HCIT_ORACLE_USER: hcit_app
+      HCIT_ORACLE_PASSWORD: ci_app_pw_only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: ruff check .
+      - run: bandit -q -r src -ll
+      - run: pytest -q --cov=src --cov-report=term-missing
