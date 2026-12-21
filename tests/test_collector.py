@@ -84,3 +84,13 @@ def test_syslog_strips_priority():
     sh = Shipper(api="x", api_key="k", source="s")
     _SyslogProtocol(sh).datagram_received(b"<34>1 ORA-00600 internal error\n<13>disk full", ("1.2.3.4", 514))
     assert list(sh.buf) == ["ORA-00600 internal error", "disk full"]
+
+
+def test_parse_args_has_no_posix_only_calls(monkeypatch):
+    """os.uname() does not exist on Windows; the default --source must not need it."""
+    import os
+
+    from src.collector import parse_args
+    monkeypatch.delattr(os, "uname", raising=False)
+    a = parse_args(["--file", "x.log"])
+    assert a.source and " " not in a.source

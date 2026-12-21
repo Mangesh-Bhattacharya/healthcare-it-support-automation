@@ -119,6 +119,9 @@ def test_engine_enriches_in_background_and_alerts_sla_once(settings):
         while "ticket.enriched" not in types:
             types.append((await asyncio.wait_for(q.get(), 5))["type"])
         assert types[0] == "ticket.created"
+        # The worker publishes ticket.enriched before updating its counters;
+        # join() returns only after the job (and its metrics) is complete.
+        await asyncio.wait_for(eng.queue.join(), 5)
         assert tm.repo.get_ticket(tid)["summary"] == "AI summary"
         # force a breach and check the watcher alerts exactly once
         tm.repo.set_triage(tid, ai_triage={"llm_status": "done"}, summary="s", severity="CRITICAL",

@@ -24,6 +24,7 @@ import asyncio
 import logging
 import os
 import re
+import socket
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -183,7 +184,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--from-start", action="store_true", help="read existing file content first")
     p.add_argument("--syslog-udp", type=int, default=0, help="UDP port for syslog (0 = off)")
     p.add_argument("--syslog-bind", default="127.0.0.1")
-    p.add_argument("--source", default=os.uname().nodename[:64].replace(" ", "-"))
+    p.add_argument("--source", default=socket.gethostname()[:64].replace(" ", "-") or "collector")
     p.add_argument("--poll-interval", type=float, default=0.2)
     p.add_argument("--flush-interval", type=float, default=0.25)
     p.add_argument("--buffer-lines", type=int, default=50_000)
