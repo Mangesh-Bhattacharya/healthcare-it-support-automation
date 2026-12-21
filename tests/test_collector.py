@@ -94,3 +94,16 @@ def test_parse_args_has_no_posix_only_calls(monkeypatch):
     monkeypatch.delattr(os, "uname", raising=False)
     a = parse_args(["--file", "x.log"])
     assert a.source and " " not in a.source
+
+
+def test_tail_does_not_hold_the_file_open(tmp_path):
+    """The writer must be able to rename (rotate) and delete its log between polls,
+    which Windows refuses while another process holds a handle."""
+    p = tmp_path / "held.log"
+    p.write_text("a\n")
+    t = FileTail(str(p), from_start=True)
+    assert t.read_new_lines() == ["a"]
+    os.replace(p, tmp_path / "held.log.1")   # would raise PermissionError on Windows if held
+    os.remove(tmp_path / "held.log.1")
+    p.write_text("b\n")
+    assert t.read_new_lines() == ["b"]

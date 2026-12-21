@@ -36,46 +36,49 @@ _SYSLOG_PRI = re.compile(r"^<\d{1,3}>(?:1 )?")
 
 @dataclass
 class FileTail:
+    """Follows one log file. The file is opened only for the duration of each read,
+    never held between polls: on Windows an open handle stops the writing
+    application from rotating (renaming) its log, and it keeps deleted files alive
+    on Linux."""
     path: str
     from_start: bool = False
-    _fh: object = None
+    _started: bool = False
     _inode: int | None = None
     _partial: bytes = b""
     _sig: bytes = b""      # last bytes consumed, to detect truncate-and-refill
     _pos: int = 0
 
-    def _open(self, seek_end: bool) -> None:
-        self._fh = open(self.path, "rb")  # noqa: SIM115 - binary: exact byte offsets
-        st = os.fstat(self._fh.fileno())
-        self._inode = st.st_ino
-        self._pos = self._fh.seek(0, os.SEEK_END) if seek_end else 0
-        self._sig = b""
-        if seek_end and self._pos:
-            self._fh.seek(max(0, self._pos - 64))
-            self._sig = self._fh.read(self._pos - max(0, self._pos - 64))
-        self._partial = b""
+    def _reset(self, inode: int, pos: int, fh) -> None:
+        self._inode, self._pos, self._partial = inode, pos, b""
+        start = max(0, pos - 64)
+        fh.seek(start)
+        self._sig = fh.read(pos - start) if pos else b""
 
-    def _replaced(self, size: int) -> bool:
+    def _replaced(self, fh, size: int) -> bool:
         if size < self._pos:
             return True
         if self._sig:
-            self._fh.seek(self._pos - len(self._sig))
-            if self._fh.read(len(self._sig)) != self._sig:
+            fh.seek(self._pos - len(self._sig))
+            if fh.read(len(self._sig)) != self._sig:
                 return True
         return False
 
     def read_new_lines(self) -> list[str]:
         try:
-            if self._fh is None:
-                self._open(seek_end=not self.from_start)
-            st = os.stat(self.path)
-            if st.st_ino != self._inode or self._replaced(st.st_size):
-                self._fh.close()  # rotated or truncated: start the new file from the top
-                self._open(seek_end=False)
+            with open(self.path, "rb") as fh:
+                st = os.fstat(fh.fileno())
+                if not self._started:
+                    self._started = True
+                    self._reset(st.st_ino, 0 if self.from_start else st.st_size, fh)
+                elif st.st_ino != self._inode or self._replaced(fh, st.st_size):
+                    self._reset(st.st_ino, 0, fh)  # rotated or truncated: read the new file from the top
+                fh.seek(self._pos)
+                raw = fh.read()
         except FileNotFoundError:
+            if not self._started:
+                self._started = True   # a file created later is read from its start
+                self._inode, self._pos = None, 0
             return []
-        self._fh.seek(self._pos)
-        raw = self._fh.read()
         if not raw:
             return []
         self._pos += len(raw)
