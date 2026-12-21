@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 .env
 data/*.db
+logs/live/*.log
 .pytest_cache/
 .coverage
 htmlcov/

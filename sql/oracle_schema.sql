@@ -19,10 +19,20 @@ CREATE TABLE tickets (
     assigned_to      VARCHAR2(128),
     sla_due          TIMESTAMP WITH TIME ZONE NOT NULL,
     created_at       TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
-    updated_at       TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL
+    updated_at       TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP NOT NULL,
+    -- real-time correlation: repeats of an open incident bump these instead of
+    -- opening new tickets (timestamps, IPs and counters stripped before hashing)
+    fingerprint      VARCHAR2(64),
+    occurrences      NUMBER DEFAULT 1 NOT NULL,
+    last_seen        TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP
 );
 
 CREATE INDEX ix_tickets_status_sla ON tickets (status, sla_due);
+CREATE INDEX ix_tickets_fp ON tickets (fingerprint, status);
+
+-- Upgrading a v2 schema: the app runs this automatically at startup.
+-- ALTER TABLE tickets ADD (fingerprint VARCHAR2(64), occurrences NUMBER DEFAULT 1 NOT NULL,
+--                          last_seen TIMESTAMP WITH TIME ZONE DEFAULT SYSTIMESTAMP);
 
 -- Append-only audit trail (who did what, when). Revoke UPDATE/DELETE on it
 -- from the app role in production.

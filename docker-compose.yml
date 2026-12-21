@@ -1,4 +1,5 @@
-# Full on-prem stack: Oracle Database 23ai Free + self-hosted LLM (Ollama) + API + dashboard.
+# Full on-prem stack: Oracle Database 23ai Free + self-hosted LLM (Ollama) + real-time API
+# (live console at http://localhost:8000/console) + Streamlit dashboard + optional log collector.
 # Everything stays on the internal "backend" network; only the API and dashboard publish ports,
 # bound to localhost. Put a TLS reverse proxy with SSO in front before exposing to staff.
 #   cp .env.example .env   # then set real secrets
@@ -51,6 +52,23 @@ services:
       oracle: {condition: service_healthy}
     ports: ["127.0.0.1:8501:8501"]
     networks: [backend]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+
+  # Log collector agent. Usually runs on each monitored server instead; this
+  # service is for a single-host install. Start it with: docker compose --profile collector up -d
+  collector:
+    build: .
+    profiles: [collector]
+    command: ["python", "-m", "src.collector", "--api", "http://api:8000",
+              "--file", "/logs/application.log", "--syslog-udp", "5514",
+              "--syslog-bind", "0.0.0.0", "--source", "compose-collector"]
+    env_file: .env
+    volumes: ["${HCIT_LOG_DIR:-./logs/live}:/logs:ro"]
+    ports: ["127.0.0.1:5514:5514/udp"]   # bind to the management interface, not 0.0.0.0
+    depends_on: [api]
+    networks: [backend]
+    read_only: true
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
 

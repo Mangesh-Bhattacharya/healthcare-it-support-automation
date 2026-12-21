@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Triage Ward live console</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/console/console.css">
+</head>
+<body>
+<header class="bar">
+  <div class="brand">
+    <svg viewBox="0 0 34 20" aria-hidden="true"><path d="M0 12h8l3-8 4 14 4-12 2 6h13" fill="none" stroke="#B4232A" stroke-width="2.2" stroke-linejoin="round"/></svg>
+    <span>Triage Ward</span>
+  </div>
+  <div class="conn" id="conn" data-state="off" role="status" aria-live="polite">
+    <span class="dot" aria-hidden="true"></span><span id="connText">Not connected</span>
+  </div>
+</header>
+
+<section class="gate" id="gate">
+  <form id="gateForm" autocomplete="off">
+    <h1>Connect to the live incident stream</h1>
+    <p>Enter the API key for this deployment. It stays in this browser tab only and is never put in a URL.</p>
+    <label for="key">API key</label>
+    <div class="row">
+      <input id="key" type="password" required minlength="8" spellcheck="false">
+      <button type="submit">Connect</button>
+    </div>
+    <p class="err" id="gateErr" role="alert"></p>
+  </form>
+</section>
+
+<main class="app" id="app" hidden>
+  <dl class="stats" aria-label="Current state">
+    <div><dt>Open</dt><dd id="sOpen">0</dd></div>
+    <div class="p1"><dt>P1 open</dt><dd id="sP1">0</dd></div>
+    <div class="breach"><dt>SLA breached</dt><dd id="sBreach">0</dd></div>
+    <div><dt>Patient-care impact</dt><dd id="sCare">0</dd></div>
+    <div><dt>Waiting for AI triage</dt><dd id="sQueue">0</dd></div>
+  </dl>
+
+  <div class="cols">
+    <section class="board" aria-labelledby="boardH">
+      <div class="board-head">
+        <h2 id="boardH">Tickets</h2>
+        <div class="filter" role="group" aria-label="Show">
+          <button type="button" data-f="active" aria-pressed="true">Active</button>
+          <button type="button" data-f="all" aria-pressed="false">All</button>
+        </div>
+      </div>
+      <ol id="tickets" class="tickets"></ol>
+      <p class="empty" id="empty">No active tickets. New incidents appear here as soon as a collector sends them.</p>
+    </section>
+
+    <aside class="feed" aria-labelledby="feedH">
+      <h2 id="feedH">Live events</h2>
+      <ol id="feed" aria-live="polite"></ol>
+    </aside>
+  </div>
+</main>
+
+<template id="tplTicket">
+  <li class="ticket">
+    <button type="button" class="tmain" aria-expanded="false">
+      <span class="pri"></span>
+      <span class="body">
+        <span class="sum"></span>
+        <span class="meta"></span>
+      </span>
+      <span class="sla"><b></b><small></small></span>
+    </button>
+    <div class="ai"></div>
+    <div class="detail" hidden>
+      <pre class="log"></pre>
+      <p class="cause"></p>
+      <ol class="steps"></ol>
+      <div class="actions">
+        <button type="button" data-act="IN_PROGRESS">Acknowledge</button>
+        <button type="button" data-act="RESOLVED">Resolve</button>
+      </div>
+    </div>
+  </li>
+</template>
+<script src="/console/console.js"></script>
+</body>
+</html>
