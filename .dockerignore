@@ -1,7 +1,11 @@
 .git
+.github
 data/*.db
-tests
+logs/live
 site
 docs
 **/__pycache__
+.pytest_cache
+.ruff_cache
+.venv
 .env

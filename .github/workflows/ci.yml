@@ -38,3 +38,59 @@ jobs:
       - run: ruff check .
       - run: bandit -q -r src -ll
       - run: pytest -q --cov=src --cov-report=term-missing
+
+  cross-platform:
+    # Oracle service containers only run on Linux runners, so these jobs run the
+    # full suite on SQLite; the Oracle path is covered by the job above.
+    name: Unit tests (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+        python: ["3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -q
+      - name: Smoke test the collector CLI
+        run: python -m src.collector --help
+
+  docker:
+    name: Docker image build + tests in container (Oracle)
+    runs-on: ubuntu-latest
+    services:
+      oracle:
+        image: ghcr.io/gvenzl/oracle-free:23-slim-faststart
+        env:
+          ORACLE_PASSWORD: ci_sys_pw_only
+          APP_USER: hcit_app
+          APP_USER_PASSWORD: ci_app_pw_only
+        ports: ["1521:1521"]
+        options: >-
+          --health-cmd healthcheck.sh --health-interval 10s
+          --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build test image
+        run: docker build --target test -t hcit:test .
+      - name: Run the suite inside the container against Oracle
+        run: >-
+          docker run --rm --network host
+          -e HCIT_ORACLE_DSN=localhost:1521/FREEPDB1
+          -e HCIT_ORACLE_USER=hcit_app
+          -e HCIT_ORACLE_PASSWORD=ci_app_pw_only
+          hcit:test
+      - name: Build runtime image and check it serves
+        run: |
+          docker build -t hcit:runtime .
+          docker run -d --name api -p 8000:8000 -e HCIT_API_KEY=ci-key-1234567890 hcit:runtime
+          for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
+          curl -sf localhost:8000/health | grep -q '"db_ok":true'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/console)" = 200
+          docker logs api | tail -5
+          docker rm -f api
