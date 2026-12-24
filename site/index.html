@@ -260,10 +260,19 @@ docker compose exec ollama ollama pull llama3.1:8b</pre>
   </section>
 
   <section class="band">
-    <div class="wrap">
+    <div class="wrap arch">
+     <div>
       <h2>Tested against the real stack</h2>
       <p class="intro">On Oracle Database 23ai Free and a local Qwen 2.5 model on two CPU cores, a log line reached the console in 65 to 260 ms and its AI triage followed 6 to 8 seconds later. A burst of 50 identical failed logins became one ticket, seen 50 times. CI starts Oracle as a service container on every pull request.</p>
       <div class="notice"><strong>Before clinical deployment.</strong> This is an IT operations tool for support staff, not a medical device, and it has not been through a hospital privacy impact assessment or penetration test. Pattern-based redaction will miss some identifiers. Run it only inside the hospital network, behind SSO and TLS, after your privacy office signs off. This website contains synthetic sample data only.</div>
+     </div>
+     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+      <div style="border:1px solid var(--rule);background:#fff;border-radius:6px;padding:18px"><b style="font-size:1.7rem;display:block">65–260 ms</b><span>Log line to live console</span></div>
+      <div style="border:1px solid var(--rule);background:#fff;border-radius:6px;padding:18px"><b style="font-size:1.7rem;display:block">6–8 s</b><span>Local AI triage follows</span></div>
+      <div style="border:1px solid var(--rule);background:#fff;border-radius:6px;padding:18px"><b style="font-size:1.7rem;display:block">50 → 1</b><span>Failed logins deduplicated into one ticket, seen 50 times</span></div>
+      <div style="border:1px solid var(--rule);background:#fff;border-radius:6px;padding:18px"><b style="font-size:1.7rem;display:block">Every PR</b><span>CI starts Oracle as a service container</span></div>
+      <div style="grid-column:1/-1;border:1.5px dashed var(--grid-strong);border-radius:6px;padding:18px"><b>Run it yourself</b><br>Clone the repo, copy <code>.env.example</code> to <code>.env</code>, then <code>docker compose up -d</code>. Full steps are in the README on GitHub.</div>
+     </div>
     </div>
   </section>
 </main>
