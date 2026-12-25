@@ -54,19 +54,50 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the full design, guardrail 
 
 ### Demo mode (SQLite, no LLM needed)
 
+Needs Python 3.11 or newer. These commands are for Ubuntu, Debian and WSL. Run them all in the same terminal.
+
+**1. Install**
+
 ```bash
+sudo apt update && sudo apt install -y git python3-venv
 git clone https://github.com/Mangesh-Bhattacharya/healthcare-it-support-automation.git
 cd healthcare-it-support-automation
-pip install -r requirements-dev.txt
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements-dev.txt
+```
+
+The virtual environment is required: recent Ubuntu and Debian releases block `pip install` outside one (`externally-managed-environment`).
+
+**2. Start the server**
+
+```bash
 export HCIT_API_KEY=$(python -c "import secrets;print(secrets.token_urlsafe(32))")
-uvicorn --factory src.api:create_app --port 8000 &
-# open http://localhost:8000/console and paste the key, then in another terminal:
+uvicorn --factory src.api:create_app --port 8000 > /tmp/hcit-api.log 2>&1 &
+sleep 3
+echo "Console key: $HCIT_API_KEY"
+```
+
+Open <http://localhost:8000/console> and paste the key. It is a random password generated on your machine, not an account with any outside service.
+
+**3. Send a test incident**
+
+```bash
 touch /tmp/ris.log
 python -m src.collector --file /tmp/ris.log --source demo &
+sleep 2
 echo "$(date '+%F %T') CRITICAL PACS Service terminated unexpectedly" >> /tmp/ris.log
 ```
 
-The ticket appears on the console within a second.
+The ticket appears on the console within a second. Without Ollama running it shows "AI model unavailable, rule playbook used", which is expected in demo mode.
+
+**4. Stop the demo**
+
+```bash
+kill %1 %2
+```
+
+If you open a new terminal, run `source .venv/bin/activate` again and set `HCIT_API_KEY` to the same key. If the console does not load, check `/tmp/hcit-api.log`.
 
 ### Full stack (Oracle + local LLM), on a server inside the hospital network
 
